@@ -1,75 +1,222 @@
-import React, { useState, useEffect, useRef } from 'react';
-import { 
-  User, Shield, Sword, Map, BookOpen, Users, AlertCircle, 
-  Send, Plus, Minus, Dice5, Backpack, Zap, ChevronRight
-} from 'lucide-react';
-
-const apiKey = "AIzaSyCNTVd4-sh9geEmotlXBZD23u7qmN56Y1g"; // API Key is provided by the execution environment
-
-export default function RPGApp() {
-  const [stage, setStage] = useState('CREATION_GENRE'); // CREATION_GENRE, CREATION_PROFILE, CREATION_STATS, CREATION_ORIGIN, PLAYING
-  const [loading, setLoading] = useState(false);
-  const [activeTab, setActiveTab] = useState('character');
-  const chatEndRef = useRef(null);
-
-  // --- Game State ---
-  const [character, setCharacter] = useState({
-    genre: '', name: '', race: '', charClass: '',
-    stats: { str: 10, dex: 10, con: 10, int: 10, wis: 10, cha: 10 },
-    backstory: '', startingSkills: '',
-    level: 1, xp: 0, nextXp: 100, hp: 20, maxHp: 20
-  });
-  const [statPoints, setStatPoints] = useState(15);
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>GAL 沉浸式引擎 - 角色扮演遊戲</title>
   
-  const [inventory, setInventory] = useState([
-    { name: '冒險者基礎服裝', equipped: true },
-    { name: '基礎口糧 (3天份)', equipped: false }
-  ]);
-  const [spells, setSpells] = useState([]);
-  const [skills, setSkills] = useState([]);
-  const [party, setParty] = useState([]);
-  const [quests, setQuests] = useState({ 
-    main: '未知的命運', 
-    current: '適應新環境', 
-    location: '未知區域' 
-  });
-  const [lore, setLore] = useState({ characters: [], world: [], races: [] });
-  const [chatHistory, setChatHistory] = useState([]);
-  const [inputValue, setInputValue] = useState('');
+  <!-- 引入 Tailwind CSS 進行排版與設計 -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  
+  <!-- 引入 Lucide Icons 圖示庫 -->
+  <script src="https://unpkg.com/lucide@latest"></script>
 
-  // Auto-scroll chat
-  useEffect(() => {
-    chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [chatHistory, loading]);
+  <style>
+    body {
+      font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    }
+    
+    /* 自訂捲軸樣式 */
+    .custom-scrollbar::-webkit-scrollbar { width: 8px; height: 8px; }
+    .custom-scrollbar::-webkit-scrollbar-track { background: transparent; }
+    .custom-scrollbar::-webkit-scrollbar-thumb { 
+      background: #cbd5e1; 
+      border-radius: 10px; 
+      border: 2px solid transparent; 
+      background-clip: padding-box; 
+    }
+    .custom-scrollbar::-webkit-scrollbar-thumb:hover { background-color: #94a3b8; }
+    
+    .hide-scrollbar::-webkit-scrollbar { display: none; }
+    .hide-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+    
+    /* 淡入動畫 */
+    @keyframes fadeIn { 
+      from { opacity: 0; transform: translateY(10px); } 
+      to { opacity: 1; transform: translateY(0); } 
+    }
+    .animate-fade-in { animation: fadeIn 0.4s ease-out forwards; }
+    
+    .hidden { display: none !important; }
+  </style>
+</head>
+<body class="h-screen w-full bg-slate-50 text-slate-800 flex flex-col selection:bg-pink-200/60 selection:text-pink-900">
 
-  // --- API Call Logic ---
-  const fetchWithRetry = async (url, options, retries = 5) => {
-    const delays = [1000, 2000, 4000, 8000, 16000];
-    for (let i = 0; i < retries; i++) {
-      try {
-        const response = await fetch(url, options);
-        if (!response.ok) throw new Error(`HTTP error! status: ${response.status}`);
-        return await response.json();
-      } catch (e) {
-        if (i === retries - 1) throw e;
-        await new Promise(res => setTimeout(res, delays[i]));
+  <!-- APP 容器 -->
+  <div id="app" class="h-full w-full flex flex-col overflow-hidden">
+    
+    <!-- 1. 角色創建畫面 (CREATION SCREEN) -->
+    <div id="creation-screen" class="flex-1 flex items-center justify-center bg-blue-50 p-6 overflow-y-auto font-sans hidden">
+      <div class="max-w-2xl w-full bg-white border-4 border-white rounded-3xl shadow-xl shadow-blue-200/50 p-8 text-slate-800">
+        <h1 class="text-3xl font-black text-center text-transparent bg-clip-text bg-gradient-to-r from-violet-500 to-pink-500 mb-8 pb-4 border-b-2 border-slate-100">
+          ✨ GAL 系統初始化 - 角色創建 ✨
+        </h1>
+        <div id="creation-content"></div>
+      </div>
+    </div>
+
+    <!-- 2. 遊戲主介面 (GAME INTERFACE) -->
+    <div id="game-interface" class="flex-1 flex flex-col md:flex-row bg-blue-50/50 overflow-hidden h-full hidden">
+      
+      <!-- 主聊天區域 -->
+      <div class="flex-1 flex flex-col relative shadow-[10px_0_20px_-10px_rgba(0,0,0,0.05)] z-20 bg-slate-50/50">
+        <!-- 標頭 -->
+        <div class="h-16 bg-white border-b-2 border-blue-100 flex items-center px-6 shrink-0 shadow-sm relative z-30">
+          <span class="font-black text-transparent bg-clip-text bg-gradient-to-r from-violet-500 to-pink-500 flex items-center gap-2 text-lg">
+            <i data-lucide="dice-5" class="text-violet-500 w-6 h-6"></i> GAL 沉浸式引擎
+          </span>
+          <span class="ml-auto text-xs font-bold text-amber-600 bg-amber-50 border border-amber-200 px-3 py-1.5 rounded-full flex items-center gap-1 shadow-sm">
+            <div class="w-2 h-2 rounded-full bg-amber-400 animate-pulse"></div> 日夜循環: 啟用
+          </span>
+        </div>
+
+        <!-- 聊天歷史紀錄 -->
+        <div id="chat-history" class="flex-1 overflow-y-auto p-6 space-y-6 custom-scrollbar bg-[url('data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIyMCIgaGVpZ2h0PSIyMCI+CjxyZWN0IHdpZHRoPSIyMCIgaGVpZ2h0PSIyMCIgZmlsbD0iI2Y4ZmFmYyI+PC9yZWN0Pgo8Y2lyY2xlIGN4PSIzIiBjeT0iMyIgcj0iMSIgZmlsbD0iI2UyZThmMCI+PC9jaXJjbGU+Cjwvc3ZnPg==')]">
+          <!-- 訊息會動態插入這裡 -->
+        </div>
+        
+        <!-- 載入中指示器 -->
+        <div id="chat-loading" class="px-6 pb-6 hidden animate-fade-in">
+          <div class="flex flex-col items-start">
+            <span class="text-xs font-bold mb-1 px-2 text-violet-500">GAL</span>
+            <div class="max-w-[80%] p-4 rounded-2xl bg-white border border-violet-100 text-slate-400 rounded-tl-sm shadow-md shadow-slate-200/50 flex gap-2 items-center">
+              <div class="w-2.5 h-2.5 bg-violet-400 rounded-full animate-bounce"></div>
+              <div class="w-2.5 h-2.5 bg-pink-400 rounded-full animate-bounce" style="animation-delay: 0.2s"></div>
+              <div class="w-2.5 h-2.5 bg-rose-400 rounded-full animate-bounce" style="animation-delay: 0.4s"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 輸入區域 -->
+        <div class="p-4 bg-white border-t-2 border-blue-100 shrink-0 relative z-30 shadow-[0_-10px_20px_-10px_rgba(0,0,0,0.05)]">
+          <form id="chat-form" class="flex gap-3 max-w-4xl mx-auto relative">
+            <input 
+              type="text" 
+              id="chat-input"
+              placeholder="描述你的行動、對話，或向 GAL 詢問規則..." 
+              class="flex-1 bg-slate-50 border-2 border-slate-200 rounded-full py-3.5 px-6 text-slate-800 font-medium focus:outline-none focus:border-pink-400 focus:bg-white focus:ring-4 focus:ring-pink-100 disabled:opacity-50 transition-all shadow-inner"
+            />
+            <button 
+              type="submit" 
+              id="chat-submit-btn"
+              disabled
+              class="bg-gradient-to-r from-pink-500 to-rose-500 hover:from-pink-600 hover:to-rose-600 disabled:from-slate-300 disabled:to-slate-400 disabled:text-slate-100 text-white p-3.5 w-14 h-14 rounded-full flex items-center justify-center transition-all shadow-lg shadow-pink-200 hover:-translate-y-0.5 hover:shadow-xl disabled:shadow-none"
+            >
+              <i data-lucide="send" class="w-[22px] h-[22px] translate-x-0.5" stroke-width="2.5"></i>
+            </button>
+          </form>
+        </div>
+      </div>
+
+      <!-- 右側資訊欄 (側邊欄) -->
+      <div class="w-80 lg:w-96 bg-slate-50 border-l-2 border-blue-100 flex flex-col h-full shrink-0 shadow-[-10px_0_20px_-10px_rgba(0,0,0,0.05)] z-10">
+        <!-- 分頁標籤 -->
+        <div id="sidebar-tabs" class="flex overflow-x-auto bg-white p-2 gap-1.5 border-b-2 border-blue-100 hide-scrollbar shadow-sm">
+          <!-- 標籤會動態插入這裡 -->
+        </div>
+        
+        <!-- 分頁內容 -->
+        <div id="sidebar-content" class="flex-1 overflow-y-auto p-5 text-slate-700 custom-scrollbar bg-slate-50">
+          <!-- 內容會動態插入這裡 -->
+        </div>
+      </div>
+
+    </div>
+  </div>
+
+  <script>
+    // ==========================================
+    // 系統設定與 API 金鑰 (請在此填入您的 API Key)
+    // ==========================================
+    const apiKey = "AIzaSyAHgQSf9HdDyqmmWynfCVjr-aqKHvgDMq8"; 
+
+    // ==========================================
+    // 遊戲狀態與資料 (State Management)
+    // ==========================================
+    const state = {
+      stage: 'CREATION_GENRE', // 階段：CREATION_GENRE, CREATION_PROFILE, CREATION_STATS, CREATION_ORIGIN, PLAYING
+      loading: false,
+      activeTab: 'character',
+      character: {
+        genre: '', name: '', race: '', charClass: '',
+        stats: { str: 10, dex: 10, con: 10, int: 10, wis: 10, cha: 10 },
+        backstory: '', startingSkills: '',
+        level: 1, xp: 0, nextXp: 100, hp: 20, maxHp: 20
+      },
+      statPoints: 15,
+      inventory: [
+        { name: '冒險者基礎服裝', equipped: true },
+        { name: '基礎口糧 (3天份)', equipped: false }
+      ],
+      spells: [],
+      skills: [],
+      party: [],
+      quests: { 
+        main: '未知的命運', 
+        current: '適應新環境', 
+        location: '未知區域' 
+      },
+      lore: { characters: [], world: [], races: [] },
+      chatHistory: []
+    };
+
+    // ==========================================
+    // DOM 元素選取
+    // ==========================================
+    const elCreationScreen = document.getElementById('creation-screen');
+    const elCreationContent = document.getElementById('creation-content');
+    const elGameInterface = document.getElementById('game-interface');
+    const elChatHistory = document.getElementById('chat-history');
+    const elChatLoading = document.getElementById('chat-loading');
+    const elChatForm = document.getElementById('chat-form');
+    const elChatInput = document.getElementById('chat-input');
+    const elChatSubmitBtn = document.getElementById('chat-submit-btn');
+    const elSidebarTabs = document.getElementById('sidebar-tabs');
+    const elSidebarContent = document.getElementById('sidebar-content');
+
+    // 渲染圖示的輔助函數
+    const renderIcons = () => {
+      if (window.lucide) {
+        lucide.createIcons();
       }
-    }
-  };
+    };
 
-  const generateAIResponse = async (userText, isSystemTrigger = false) => {
-    if (!userText.trim()) return;
-    
-    if (!isSystemTrigger) {
-      setChatHistory(prev => [...prev, { role: 'user', speaker: character.name, text: userText }]);
-    }
-    
-    setInputValue('');
-    setLoading(true);
+    // ==========================================
+    // API 呼叫邏輯 (與 Gemini 通訊)
+    // ==========================================
+    const fetchWithRetry = async (url, options, retries = 5) => {
+      const delays = [1000, 2000, 4000, 8000, 16000];
+      for (let i = 0; i < retries; i++) {
+        try {
+          const response = await fetch(url, options);
+          if (!response.ok) throw new Error(`HTTP error! status: ${response.status}`);
+          return await response.json();
+        } catch (e) {
+          if (i === retries - 1) throw e;
+          await new Promise(res => setTimeout(res, delays[i]));
+        }
+      }
+    };
 
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-09-2025:generateContent?key=${apiKey}`;
+    const generateAIResponse = async (userText, isSystemTrigger = false) => {
+      if (!userText.trim()) return;
+      
+      if (!apiKey) {
+        alert("請先在程式碼中填入 API 金鑰 (apiKey)！\n詳細說明請見開發者文件。");
+        return;
+      }
 
-    const systemPrompt = `你是一個名為「GAL」（遊戲 AI 聯絡人）的 AI，負責運行一個身臨其境的基於文字的 RPG 遊戲。
+      // 新增使用者訊息
+      if (!isSystemTrigger) {
+        appendMessage('user', state.character.name, userText);
+        state.chatHistory.push({ role: 'user', speaker: state.character.name, text: userText });
+      }
+      
+      setLoading(true);
+
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-09-2025:generateContent?key=${apiKey}`;
+
+      const systemPrompt = `你是一個名為「GAL」（遊戲 AI 聯絡人）的 AI，負責運行一個身臨其境的基於文字的 RPG 遊戲。
 職責：
 1. 遊戲外通訊：以「GAL」身份回覆，提供系統指引。
 2. 遊戲內通訊：扮演 NPC，保持角色設定、動機和知識。不要重複玩家的話，直接回應。
@@ -77,11 +224,11 @@ export default function RPGApp() {
 4. 狀態更新：透過 JSON 更新玩家的狀態。
 
 目前遊戲狀態：
-類型: ${character.genre}
-角色: ${character.name} (種族: ${character.race}, 職業: ${character.charClass}, 等級: ${character.level}, HP: ${character.hp}/${character.maxHp})
-屬性: 力量${character.stats.str}, 敏捷${character.stats.dex}, 體質${character.stats.con}, 智力${character.stats.int}, 智慧${character.stats.wis}, 魅力${character.stats.cha}
-位置: ${quests.location}
-當前任務: ${quests.current}
+類型: ${state.character.genre}
+角色: ${state.character.name} (種族: ${state.character.race}, 職業: ${state.character.charClass}, 等級: ${state.character.level}, HP: ${state.character.hp}/${state.character.maxHp})
+屬性: 力量${state.character.stats.str}, 敏捷${state.character.stats.dex}, 體質${state.character.stats.con}, 智力${state.character.stats.int}, 智慧${state.character.stats.wis}, 魅力${state.character.stats.cha}
+位置: ${state.quests.location}
+當前任務: ${state.quests.current}
 
 核心規則：
 - 內部處理所有擲骰，告訴玩家結果。
@@ -94,503 +241,609 @@ export default function RPGApp() {
 
 請回覆一個 JSON 物件，包含您的回覆以及對遊戲狀態的任何更新。`;
 
-    const chatContents = chatHistory.map(msg => ({
-      role: msg.role === 'user' ? 'user' : 'model',
-      parts: [{ text: msg.text }]
-    }));
+      const chatContents = state.chatHistory.map(msg => ({
+        role: msg.role === 'user' ? 'user' : 'model',
+        parts: [{ text: msg.text }]
+      }));
 
-    if (!isSystemTrigger) {
-      chatContents.push({ role: "user", parts: [{ text: userText }] });
-    } else {
-      chatContents.push({ role: "user", parts: [{ text: `[系統提示] ${userText}` }] });
-    }
+      if (!isSystemTrigger) {
+        chatContents.push({ role: "user", parts: [{ text: userText }] });
+      } else {
+        chatContents.push({ role: "user", parts: [{ text: `[系統提示] ${userText}` }] });
+      }
 
-    const payload = {
-      contents: chatContents,
-      systemInstruction: { parts: [{ text: systemPrompt }] },
-      generationConfig: {
-        responseMimeType: "application/json",
-        responseSchema: {
-          type: "OBJECT",
-          properties: {
-            speaker: { type: "STRING", description: "GAL, 系統, 或者正在說話的 NPC 名字" },
-            message: { type: "STRING", description: "回覆給玩家的訊息內容，包含對話、環境描述和擲骰結果" },
-            stateUpdates: {
-              type: "OBJECT",
-              properties: {
-                hpDelta: { type: "INTEGER", description: "HP 的變化量 (例如 -5 表示受傷，+10 表示治療)。若無變化請省略。" },
-                xpDelta: { type: "INTEGER", description: "獲得的經驗值。若無變化請省略。" },
-                inventoryAdded: { type: "ARRAY", items: { type: "STRING" }, description: "新增到物品欄的物品名稱列表" },
-                skillsAdded: { type: "ARRAY", items: { type: "STRING" }, description: "新學習的技能名稱" },
-                spellsAdded: { type: "ARRAY", items: { type: "STRING" }, description: "新學習的法術名稱" },
-                questMain: { type: "STRING", description: "更新主線任務描述 (如果有改變)" },
-                questCurrent: { type: "STRING", description: "更新當前任務/目標描述 (如果有改變)" },
-                location: { type: "STRING", description: "更新玩家當前所在位置 (如果有改變)" },
-                loreCharAdd: { type: "ARRAY", items: { type: "STRING" }, description: "新遇到的重要 NPC 資訊 (格式: 名字 - 簡介)" },
-                loreWorldAdd: { type: "ARRAY", items: { type: "STRING" }, description: "新地點或世界觀資訊 (格式: 地點 - 簡介)" }
+      const payload = {
+        contents: chatContents,
+        systemInstruction: { parts: [{ text: systemPrompt }] },
+        generationConfig: {
+          responseMimeType: "application/json",
+          responseSchema: {
+            type: "OBJECT",
+            properties: {
+              speaker: { type: "STRING", description: "GAL, 系統, 或者正在說話的 NPC 名字" },
+              message: { type: "STRING", description: "回覆給玩家的訊息內容，包含對話、環境描述和擲骰結果" },
+              stateUpdates: {
+                type: "OBJECT",
+                properties: {
+                  hpDelta: { type: "INTEGER", description: "HP 的變化量 (例如 -5 表示受傷，+10 表示治療)。若無變化請省略。" },
+                  xpDelta: { type: "INTEGER", description: "獲得的經驗值。若無變化請省略。" },
+                  inventoryAdded: { type: "ARRAY", items: { type: "STRING" }, description: "新增到物品欄的物品名稱列表" },
+                  skillsAdded: { type: "ARRAY", items: { type: "STRING" }, description: "新學習的技能名稱" },
+                  spellsAdded: { type: "ARRAY", items: { type: "STRING" }, description: "新學習的法術名稱" },
+                  questMain: { type: "STRING", description: "更新主線任務描述 (如果有改變)" },
+                  questCurrent: { type: "STRING", description: "更新當前任務/目標描述 (如果有改變)" },
+                  location: { type: "STRING", description: "更新玩家當前所在位置 (如果有改變)" },
+                  loreCharAdd: { type: "ARRAY", items: { type: "STRING" }, description: "新遇到的重要 NPC 資訊 (格式: 名字 - 簡介)" },
+                  loreWorldAdd: { type: "ARRAY", items: { type: "STRING" }, description: "新地點或世界觀資訊 (格式: 地點 - 簡介)" }
+                }
               }
             }
           }
         }
+      };
+
+      try {
+        const data = await fetchWithRetry(url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+
+        const responseText = data.candidates?.[0]?.content?.parts?.[0]?.text;
+        if (responseText) {
+          const parsed = JSON.parse(responseText);
+          
+          // 加入 AI 的回覆訊息
+          const aiSpeaker = parsed.speaker || 'GAL';
+          appendMessage('ai', aiSpeaker, parsed.message);
+          state.chatHistory.push({ role: 'ai', speaker: aiSpeaker, text: parsed.message });
+
+          // 應用狀態更新 (屬性/物品/任務)
+          if (parsed.stateUpdates) {
+            applyStateUpdates(parsed.stateUpdates);
+          }
+        }
+      } catch (error) {
+        console.error(error);
+        appendMessage('ai', '系統錯誤', 'GAL 失去了連線。請重試。');
+      } finally {
+        setLoading(false);
       }
     };
 
-    try {
-      const data = await fetchWithRetry(url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload)
-      });
+    const applyStateUpdates = (updates) => {
+      let needsSidebarUpdate = false;
 
-      const responseText = data.candidates?.[0]?.content?.parts?.[0]?.text;
-      if (responseText) {
-        const parsed = JSON.parse(responseText);
-        
-        // Update Chat
-        setChatHistory(prev => [...prev, { role: 'ai', speaker: parsed.speaker || 'GAL', text: parsed.message }]);
-
-        // Apply State Updates
-        if (parsed.stateUpdates) {
-          const updates = parsed.stateUpdates;
-          
-          if (updates.hpDelta) {
-            setCharacter(prev => ({ ...prev, hp: Math.max(0, Math.min(prev.maxHp, prev.hp + updates.hpDelta)) }));
-          }
-          if (updates.xpDelta) {
-            setCharacter(prev => {
-              let newXp = prev.xp + updates.xpDelta;
-              let newLevel = prev.level;
-              let newNextXp = prev.nextXp;
-              let levelUpMessage = '';
-              while (newXp >= newNextXp) {
-                newLevel++;
-                newXp -= newNextXp;
-                newNextXp = Math.floor(newNextXp * 1.5);
-                levelUpMessage += `\n[系統] 恭喜！你升到了等級 ${newLevel}！`;
-              }
-              if (levelUpMessage) {
-                setTimeout(() => setChatHistory(h => [...h, { role: 'ai', speaker: '系統', text: levelUpMessage }]), 500);
-              }
-              return { ...prev, xp: newXp, level: newLevel, nextXp: newNextXp };
-            });
-          }
-          if (updates.inventoryAdded?.length) {
-            setInventory(prev => [...prev, ...updates.inventoryAdded.map(name => ({name, equipped: false}))]);
-          }
-          if (updates.skillsAdded?.length) setSkills(prev => [...prev, ...updates.skillsAdded]);
-          if (updates.spellsAdded?.length) setSpells(prev => [...prev, ...updates.spellsAdded]);
-          if (updates.questMain || updates.questCurrent || updates.location) {
-            setQuests(prev => ({
-              main: updates.questMain || prev.main,
-              current: updates.questCurrent || prev.current,
-              location: updates.location || prev.location
-            }));
-          }
-          if (updates.loreCharAdd?.length) setLore(prev => ({ ...prev, characters: [...prev.characters, ...updates.loreCharAdd] }));
-          if (updates.loreWorldAdd?.length) setLore(prev => ({ ...prev, world: [...prev.world, ...updates.loreWorldAdd] }));
-        }
+      if (updates.hpDelta) {
+        state.character.hp = Math.max(0, Math.min(state.character.maxHp, state.character.hp + updates.hpDelta));
+        needsSidebarUpdate = true;
       }
-    } catch (error) {
-      console.error(error);
-      setChatHistory(prev => [...prev, { role: 'ai', speaker: '系統錯誤', text: 'GAL 失去了連線。請重試。' }]);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const handleStartGame = async () => {
-    setStage('PLAYING');
-    
-    // Add starting items/skills based on class/backstory
-    if (character.startingSkills) {
-      setSkills([{ name: '職業專長', desc: character.startingSkills }]);
-    }
-
-    const initPrompt = `玩家已完成角色創建。請以「GAL」的身份熱烈歡迎玩家，介紹所選類型 (${character.genre}) 的世界背景。然後過渡到角色目前的所在位置，描述周遭環境，並給出第一個開放式的行動提示讓玩家選擇。`;
-    await generateAIResponse(initPrompt, true);
-  };
-
-  const handleStatChange = (stat, amount) => {
-    if (amount > 0 && statPoints > 0) {
-      setCharacter(prev => ({ ...prev, stats: { ...prev.stats, [stat]: prev.stats[stat] + 1 } }));
-      setStatPoints(prev => prev - 1);
-    } else if (amount < 0 && character.stats[stat] > 8) { // Minimum stat is 8
-      setCharacter(prev => ({ ...prev, stats: { ...prev.stats, [stat]: prev.stats[stat] - 1 } }));
-      setStatPoints(prev => prev + 1);
-    }
-  };
-
-  // --- UI Components ---
-
-  const renderCreationScreen = () => {
-    return (
-      <div className="flex-1 flex items-center justify-center bg-blue-50 p-6 overflow-y-auto font-sans">
-        <div className="max-w-2xl w-full bg-white border-4 border-white rounded-3xl shadow-xl shadow-blue-200/50 p-8 text-slate-800">
-          <h1 className="text-3xl font-black text-center text-transparent bg-clip-text bg-gradient-to-r from-violet-500 to-pink-500 mb-8 pb-4 border-b-2 border-slate-100">
-            ✨ GAL 系統初始化 - 角色創建 ✨
-          </h1>
-
-          {stage === 'CREATION_GENRE' && (
-            <div className="space-y-6 animate-fade-in">
-              <h2 className="text-xl font-bold text-center mb-6 text-slate-700">選擇你的冒險宇宙</h2>
-              <div className="grid grid-cols-2 gap-4">
-                {['奇幻 (Fantasy)', '科幻 (Sci-Fi)', '賽博龐克 (Cyberpunk)', '歷史 (Historical)'].map(g => (
-                  <button key={g} onClick={() => { setCharacter(prev => ({...prev, genre: g})); setStage('CREATION_PROFILE'); }}
-                    className="p-6 bg-blue-50 hover:bg-violet-100 hover:-translate-y-1 hover:shadow-lg border-2 border-blue-100 hover:border-violet-300 rounded-2xl transition-all duration-300 flex flex-col items-center gap-3 group">
-                    <BookOpen size={36} className="text-pink-400 group-hover:text-violet-500 transition-colors" />
-                    <span className="font-bold text-slate-700 group-hover:text-violet-700">{g}</span>
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {stage === 'CREATION_PROFILE' && (
-            <div className="space-y-6 animate-fade-in">
-              <h2 className="text-xl font-bold text-center mb-6 text-violet-600">英雄檔案設定</h2>
-              <div className="space-y-5">
-                <div>
-                  <label className="block text-sm font-bold text-slate-500 mb-1 pl-1">角色名稱</label>
-                  <input type="text" value={character.name} onChange={e => setCharacter({...character, name: e.target.value})}
-                    className="w-full bg-slate-50 border-2 border-slate-200 rounded-xl p-3 text-slate-800 focus:border-pink-400 focus:bg-white focus:ring-4 focus:ring-pink-100 outline-none transition-all font-semibold" placeholder="輸入名稱..." />
-                </div>
-                <div>
-                  <label className="block text-sm font-bold text-slate-500 mb-1 pl-1">種族 (決定外觀與潛能)</label>
-                  <input type="text" value={character.race} onChange={e => setCharacter({...character, race: e.target.value})}
-                    className="w-full bg-slate-50 border-2 border-slate-200 rounded-xl p-3 text-slate-800 focus:border-pink-400 focus:bg-white focus:ring-4 focus:ring-pink-100 outline-none transition-all font-semibold" placeholder="人類、精靈、生化人..." />
-                </div>
-                <div>
-                  <label className="block text-sm font-bold text-slate-500 mb-1 pl-1">職業 (定義技能與角色)</label>
-                  <input type="text" value={character.charClass} onChange={e => setCharacter({...character, charClass: e.target.value})}
-                    className="w-full bg-slate-50 border-2 border-slate-200 rounded-xl p-3 text-slate-800 focus:border-pink-400 focus:bg-white focus:ring-4 focus:ring-pink-100 outline-none transition-all font-semibold" placeholder="戰士、法師、駭客..." />
-                </div>
-              </div>
-              <button disabled={!character.name || !character.race || !character.charClass}
-                onClick={() => setStage('CREATION_STATS')}
-                className="w-full py-4 mt-8 bg-gradient-to-r from-violet-500 to-indigo-500 hover:from-violet-600 hover:to-indigo-600 text-white disabled:opacity-50 disabled:cursor-not-allowed rounded-xl font-bold text-lg shadow-lg shadow-violet-200 transition-all hover:shadow-xl hover:-translate-y-0.5">
-                下一步：屬性分配
-              </button>
-            </div>
-          )}
-
-          {stage === 'CREATION_STATS' && (
-            <div className="space-y-6 animate-fade-in">
-              <div className="flex justify-between items-center mb-6">
-                <h2 className="text-xl font-bold text-violet-600">屬性分配</h2>
-                <div className="bg-yellow-100 text-yellow-800 px-5 py-2 rounded-full border-2 border-yellow-200 font-bold shadow-sm">
-                  剩餘點數: <span className="text-pink-500 text-lg ml-1">{statPoints}</span>
-                </div>
-              </div>
-              <p className="text-sm font-medium text-slate-500 mb-4 bg-blue-50 p-3 rounded-lg border border-blue-100">
-                💡 基礎值為 10，最低可降至 8 換取點數。你的屬性將影響遊戲中的技能檢定 (d20)。
-              </p>
-              
-              <div className="grid grid-cols-2 gap-4">
-                {[
-                  { key: 'str', label: '力量 (STR)', color: 'bg-red-50 border-red-200 text-red-700' }, 
-                  { key: 'dex', label: '敏捷 (DEX)', color: 'bg-green-50 border-green-200 text-green-700' },
-                  { key: 'con', label: '體質 (CON)', color: 'bg-orange-50 border-orange-200 text-orange-700' }, 
-                  { key: 'int', label: '智力 (INT)', color: 'bg-blue-50 border-blue-200 text-blue-700' },
-                  { key: 'wis', label: '智慧 (WIS)', color: 'bg-purple-50 border-purple-200 text-purple-700' }, 
-                  { key: 'cha', label: '魅力 (CHA)', color: 'bg-pink-50 border-pink-200 text-pink-700' }
-                ].map(stat => (
-                  <div key={stat.key} className={`flex items-center justify-between p-3 rounded-xl border-2 ${stat.color} shadow-sm`}>
-                    <span className="font-bold">{stat.label}</span>
-                    <div className="flex items-center gap-2">
-                      <button onClick={() => handleStatChange(stat.key, -1)} className="p-1.5 bg-white hover:bg-slate-100 rounded-lg shadow-sm border border-slate-200 text-slate-600"><Minus size={16} strokeWidth={3} /></button>
-                      <span className="w-8 text-center font-black text-lg text-slate-800">{character.stats[stat.key]}</span>
-                      <button onClick={() => handleStatChange(stat.key, 1)} disabled={statPoints <= 0} className="p-1.5 bg-white hover:bg-slate-100 rounded-lg shadow-sm border border-slate-200 text-slate-600 disabled:opacity-50"><Plus size={16} strokeWidth={3} /></button>
-                    </div>
-                  </div>
-                ))}
-              </div>
-              <button onClick={() => setStage('CREATION_ORIGIN')}
-                className="w-full py-4 mt-8 bg-gradient-to-r from-violet-500 to-indigo-500 hover:from-violet-600 hover:to-indigo-600 text-white rounded-xl font-bold text-lg shadow-lg shadow-violet-200 transition-all hover:shadow-xl hover:-translate-y-0.5">
-                下一步：背景故事
-              </button>
-            </div>
-          )}
-
-          {stage === 'CREATION_ORIGIN' && (
-            <div className="space-y-6 animate-fade-in">
-              <h2 className="text-xl font-bold text-center mb-6 text-violet-600">起源與專長</h2>
-              <div className="space-y-5">
-                <div>
-                  <label className="block text-sm font-bold text-slate-500 mb-1 pl-1">背景故事 (你的動機與過去)</label>
-                  <textarea rows="4" value={character.backstory} onChange={e => setCharacter({...character, backstory: e.target.value})}
-                    className="w-full bg-slate-50 border-2 border-slate-200 rounded-xl p-3 text-slate-800 focus:border-pink-400 focus:bg-white focus:ring-4 focus:ring-pink-100 outline-none resize-none transition-all font-medium" placeholder="你為何踏上旅途？..." />
-                </div>
-                <div>
-                  <label className="block text-sm font-bold text-slate-500 mb-1 pl-1">起始法術或技能 (選填)</label>
-                  <input type="text" value={character.startingSkills} onChange={e => setCharacter({...character, startingSkills: e.target.value})}
-                    className="w-full bg-slate-50 border-2 border-slate-200 rounded-xl p-3 text-slate-800 focus:border-pink-400 focus:bg-white focus:ring-4 focus:ring-pink-100 outline-none transition-all font-medium" placeholder="例如：火球術、潛行、駭客協議..." />
-                </div>
-              </div>
-              <button disabled={loading} onClick={handleStartGame}
-                className="w-full py-4 mt-8 bg-gradient-to-r from-pink-500 to-rose-500 hover:from-pink-600 hover:to-rose-600 text-white flex items-center justify-center gap-2 rounded-xl font-black transition-all text-xl shadow-xl shadow-pink-200 hover:-translate-y-1">
-                {loading ? <span className="animate-pulse">🚀 啟動 GAL 引擎中...</span> : <><Send size={24} /> 進入世界！</>}
-              </button>
-            </div>
-          )}
-        </div>
-      </div>
-    );
-  };
-
-  const renderSidebar = () => {
-    const tabs = [
-      { id: 'character', icon: <User size={18} strokeWidth={2.5} />, label: '角色' },
-      { id: 'inventory', icon: <Backpack size={18} strokeWidth={2.5} />, label: '物品' },
-      { id: 'skills', icon: <Zap size={18} strokeWidth={2.5} />, label: '技能' },
-      { id: 'quests', icon: <Map size={18} strokeWidth={2.5} />, label: '任務' },
-      { id: 'lore', icon: <BookOpen size={18} strokeWidth={2.5} />, label: '傳說' },
-      { id: 'party', icon: <Users size={18} strokeWidth={2.5} />, label: '團隊' },
-      { id: 'rules', icon: <Shield size={18} strokeWidth={2.5} />, label: '規則' }
-    ];
-
-    return (
-      <div className="w-80 lg:w-96 bg-slate-50 border-l-2 border-blue-100 flex flex-col h-full shrink-0 shadow-[-10px_0_20px_-10px_rgba(0,0,0,0.05)] z-10">
-        <div className="flex overflow-x-auto bg-white p-2 gap-1.5 border-b-2 border-blue-100 hide-scrollbar shadow-sm">
-          {tabs.map(tab => (
-            <button key={tab.id} onClick={() => setActiveTab(tab.id)}
-              className={`flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl font-bold text-sm whitespace-nowrap transition-all duration-200 ${
-                activeTab === tab.id 
-                  ? 'bg-gradient-to-r from-pink-500 to-rose-400 text-white shadow-md shadow-pink-200 scale-105' 
-                  : 'bg-slate-100 text-slate-500 hover:bg-blue-100 hover:text-blue-600'
-              }`}>
-              {tab.icon} {tab.label}
-            </button>
-          ))}
-        </div>
+      if (updates.xpDelta) {
+        let newXp = state.character.xp + updates.xpDelta;
+        let newLevel = state.character.level;
+        let newNextXp = state.character.nextXp;
+        let levelUpMessage = '';
+        while (newXp >= newNextXp) {
+          newLevel++;
+          newXp -= newNextXp;
+          newNextXp = Math.floor(newNextXp * 1.5);
+          levelUpMessage += `\n[系統] 恭喜！你升到了等級 ${newLevel}！`;
+        }
+        state.character.xp = newXp;
+        state.character.level = newLevel;
+        state.character.nextXp = newNextXp;
         
-        <div className="flex-1 overflow-y-auto p-5 text-slate-700 custom-scrollbar bg-slate-50">
-          {activeTab === 'character' && (
-            <div className="space-y-6">
-              <div className="bg-white rounded-2xl p-5 border-2 border-violet-100 shadow-sm relative overflow-hidden">
-                <div className="absolute top-0 right-0 w-24 h-24 bg-violet-50 rounded-bl-full -z-0"></div>
-                <h3 className="text-2xl font-black text-slate-800 mb-1 relative z-10">{character.name}</h3>
-                <p className="font-bold text-violet-500 relative z-10">{character.race} · {character.charClass}</p>
-                <div className="mt-5 space-y-3 relative z-10">
-                  <div className="flex justify-between font-bold text-sm">
-                    <span className="text-slate-600">等級 <span className="text-lg text-slate-800">{character.level}</span></span>
-                    <span className="text-cyan-600 bg-cyan-50 px-2 py-0.5 rounded-md">XP: {character.xp} / {character.nextXp}</span>
-                  </div>
-                  <div className="w-full bg-slate-100 rounded-full h-3 border inset-shadow-sm border-slate-200">
-                    <div className="bg-gradient-to-r from-cyan-400 to-blue-500 h-full rounded-full shadow-[0_0_10px_rgba(34,211,238,0.5)] transition-all duration-500" style={{ width: `${(character.xp / character.nextXp) * 100}%` }}></div>
-                  </div>
-                  
-                  <div className="flex justify-between font-bold text-sm mt-4">
-                    <span className="text-slate-600">生命值 (HP)</span>
-                    <span className="text-rose-500 bg-rose-50 px-2 py-0.5 rounded-md">{character.hp} / {character.maxHp}</span>
-                  </div>
-                  <div className="w-full bg-slate-100 rounded-full h-3 border inset-shadow-sm border-slate-200">
-                    <div className="bg-gradient-to-r from-rose-400 to-pink-500 h-full rounded-full shadow-[0_0_10px_rgba(251,113,133,0.5)] transition-all duration-500" style={{ width: `${(character.hp / character.maxHp) * 100}%` }}></div>
-                  </div>
-                </div>
-              </div>
+        if (levelUpMessage) {
+          setTimeout(() => {
+            appendMessage('ai', '系統', levelUpMessage);
+            state.chatHistory.push({ role: 'ai', speaker: '系統', text: levelUpMessage });
+          }, 500);
+        }
+        needsSidebarUpdate = true;
+      }
+      if (updates.inventoryAdded && updates.inventoryAdded.length) {
+        updates.inventoryAdded.forEach(name => state.inventory.push({ name, equipped: false }));
+        needsSidebarUpdate = true;
+      }
+      if (updates.skillsAdded && updates.skillsAdded.length) {
+        state.skills.push(...updates.skillsAdded);
+        needsSidebarUpdate = true;
+      }
+      if (updates.spellsAdded && updates.spellsAdded.length) {
+        state.spells.push(...updates.spellsAdded);
+        needsSidebarUpdate = true;
+      }
+      if (updates.questMain || updates.questCurrent || updates.location) {
+        if (updates.questMain) state.quests.main = updates.questMain;
+        if (updates.questCurrent) state.quests.current = updates.questCurrent;
+        if (updates.location) state.quests.location = updates.location;
+        needsSidebarUpdate = true;
+      }
+      if (updates.loreCharAdd && updates.loreCharAdd.length) {
+        state.lore.characters.push(...updates.loreCharAdd);
+        needsSidebarUpdate = true;
+      }
+      if (updates.loreWorldAdd && updates.loreWorldAdd.length) {
+        state.lore.world.push(...updates.loreWorldAdd);
+        needsSidebarUpdate = true;
+      }
 
-              <div className="bg-white rounded-2xl p-5 border-2 border-yellow-100 shadow-sm">
-                <h4 className="font-black text-slate-700 mb-4 flex items-center gap-2"><Zap size={18} className="text-yellow-500" /> 屬性 (Attributes)</h4>
-                <div className="grid grid-cols-2 gap-3 text-sm font-bold">
-                  <div className="flex justify-between bg-slate-50 px-3 py-2 rounded-lg"><span>力量</span><span className="text-violet-600 text-base">{character.stats.str}</span></div>
-                  <div className="flex justify-between bg-slate-50 px-3 py-2 rounded-lg"><span>智力</span><span className="text-violet-600 text-base">{character.stats.int}</span></div>
-                  <div className="flex justify-between bg-slate-50 px-3 py-2 rounded-lg"><span>敏捷</span><span className="text-violet-600 text-base">{character.stats.dex}</span></div>
-                  <div className="flex justify-between bg-slate-50 px-3 py-2 rounded-lg"><span>智慧</span><span className="text-violet-600 text-base">{character.stats.wis}</span></div>
-                  <div className="flex justify-between bg-slate-50 px-3 py-2 rounded-lg"><span>體質</span><span className="text-violet-600 text-base">{character.stats.con}</span></div>
-                  <div className="flex justify-between bg-slate-50 px-3 py-2 rounded-lg"><span>魅力</span><span className="text-violet-600 text-base">{character.stats.cha}</span></div>
-                </div>
-              </div>
-            </div>
-          )}
+      if (needsSidebarUpdate) {
+        renderSidebarContent();
+      }
+    };
 
-          {activeTab === 'inventory' && (
-            <div className="bg-white rounded-2xl p-5 border-2 border-emerald-100 shadow-sm min-h-[50%]">
-              <h4 className="font-black text-slate-700 mb-4 flex items-center gap-2"><Backpack size={18} className="text-emerald-500" /> 已裝備 / 攜帶物品</h4>
-              {inventory.length === 0 ? <p className="text-sm font-medium text-slate-400 text-center py-8 bg-slate-50 rounded-xl border border-dashed border-slate-200">🎒 物品欄空空如也。</p> : (
-                <ul className="space-y-2.5">
-                  {inventory.map((item, idx) => (
-                    <li key={idx} className="flex items-start gap-2 bg-emerald-50 border border-emerald-100 p-3 rounded-xl text-sm font-bold shadow-sm">
-                      <ChevronRight size={16} className="text-emerald-500 shrink-0 mt-0.5" />
-                      <span className={item.equipped ? "text-emerald-700" : "text-slate-600"}>{item.name} {item.equipped && <span className="ml-1 text-xs bg-emerald-200 text-emerald-800 px-1.5 py-0.5 rounded-md">裝備中</span>}</span>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
-          )}
-
-          {activeTab === 'skills' && (
-            <div className="space-y-6">
-              <div className="bg-white rounded-2xl p-5 border-2 border-blue-100 shadow-sm">
-                <h4 className="font-black text-slate-700 mb-4 flex items-center gap-2"><Sword size={18} className="text-blue-500" /> 技能 (Skills)</h4>
-                {skills.length === 0 ? <p className="text-sm font-medium text-slate-400 text-center py-4 bg-slate-50 rounded-xl border border-dashed border-slate-200">尚未掌握特殊技能。</p> : (
-                  <ul className="space-y-2.5">
-                    {skills.map((skill, idx) => (
-                      <li key={idx} className="bg-blue-50 border border-blue-100 p-3 rounded-xl text-sm font-bold text-blue-700 shadow-sm">{skill.name || skill}</li>
-                    ))}
-                  </ul>
-                )}
-              </div>
-              <div className="bg-white rounded-2xl p-5 border-2 border-fuchsia-100 shadow-sm">
-                <h4 className="font-black text-slate-700 mb-4 flex items-center gap-2"><BookOpen size={18} className="text-fuchsia-500" /> 法術/能力</h4>
-                {spells.length === 0 ? <p className="text-sm font-medium text-slate-400 text-center py-4 bg-slate-50 rounded-xl border border-dashed border-slate-200">尚未學習法術。</p> : (
-                  <ul className="space-y-2.5">
-                    {spells.map((spell, idx) => (
-                      <li key={idx} className="bg-fuchsia-50 border border-fuchsia-100 p-3 rounded-xl text-sm font-bold text-fuchsia-700 shadow-sm">{spell.name || spell}</li>
-                    ))}
-                  </ul>
-                )}
-              </div>
-            </div>
-          )}
-
-          {activeTab === 'quests' && (
-            <div className="space-y-4">
-              <div className="bg-white p-4 rounded-2xl border-2 border-violet-100 shadow-sm relative overflow-hidden">
-                <div className="absolute top-0 right-0 w-12 h-12 bg-violet-100 rounded-bl-full -z-0"></div>
-                <span className="text-xs text-violet-500 font-black uppercase tracking-wider relative z-10">📍 當前位置</span>
-                <p className="text-slate-800 font-bold mt-1 text-lg relative z-10">{quests.location}</p>
-              </div>
-              <div className="bg-gradient-to-br from-amber-50 to-orange-50 p-4 rounded-2xl border-2 border-amber-200 shadow-sm">
-                <span className="text-xs text-amber-600 font-black uppercase tracking-wider flex items-center gap-1"><Shield size={14} /> 主線任務</span>
-                <p className="text-amber-900 font-bold mt-2 text-sm leading-relaxed">{quests.main}</p>
-              </div>
-              <div className="bg-gradient-to-br from-emerald-50 to-teal-50 p-4 rounded-2xl border-2 border-emerald-200 shadow-sm">
-                <span className="text-xs text-emerald-600 font-black uppercase tracking-wider flex items-center gap-1"><Map size={14} /> 當前目標</span>
-                <p className="text-emerald-900 font-bold mt-2 text-sm leading-relaxed">{quests.current}</p>
-              </div>
-            </div>
-          )}
-
-          {activeTab === 'lore' && (
-            <div className="space-y-6">
-              <div className="bg-white rounded-2xl p-5 border-2 border-pink-100 shadow-sm">
-                <h4 className="font-black text-slate-700 mb-4 flex items-center gap-2"><User size={18} className="text-pink-500" /> 已知人物</h4>
-                {lore.characters.length === 0 ? <p className="text-sm font-medium text-slate-400 text-center py-4 bg-slate-50 rounded-xl border border-dashed border-slate-200">尚未遇到重要人物。</p> : (
-                  <ul className="space-y-2.5 text-sm">{lore.characters.map((l, i) => <li key={i} className="bg-pink-50 border border-pink-100 p-3 rounded-xl font-bold text-pink-800 shadow-sm">{l}</li>)}</ul>
-                )}
-              </div>
-              <div className="bg-white rounded-2xl p-5 border-2 border-indigo-100 shadow-sm">
-                <h4 className="font-black text-slate-700 mb-4 flex items-center gap-2"><Map size={18} className="text-indigo-500" /> 探索地點</h4>
-                {lore.world.length === 0 ? <p className="text-sm font-medium text-slate-400 text-center py-4 bg-slate-50 rounded-xl border border-dashed border-slate-200">尚未探索世界。</p> : (
-                  <ul className="space-y-2.5 text-sm">{lore.world.map((l, i) => <li key={i} className="bg-indigo-50 border border-indigo-100 p-3 rounded-xl font-bold text-indigo-800 shadow-sm">{l}</li>)}</ul>
-                )}
-              </div>
-            </div>
-          )}
-
-          {activeTab === 'party' && (
-            <div className="bg-white rounded-2xl p-5 border-2 border-blue-100 shadow-sm min-h-[50%]">
-              <h4 className="font-black text-slate-700 mb-4 flex items-center gap-2"><Users size={18} className="text-blue-500" /> 團隊成員</h4>
-              {party.length === 0 ? <p className="text-sm font-medium text-slate-400 text-center py-8 bg-slate-50 rounded-xl border border-dashed border-slate-200">🤝 你目前是獨自旅行。</p> : null}
-            </div>
-          )}
-
-          {activeTab === 'rules' && (
-            <div className="bg-white rounded-2xl p-5 border-2 border-slate-200 shadow-sm text-sm text-slate-600 font-medium leading-relaxed">
-              <h4 className="font-black text-slate-800 mb-4 flex items-center gap-2 text-base"><AlertCircle size={18} className="text-rose-500" /> 核心規則摘要</h4>
-              <ul className="space-y-3">
-                <li className="bg-slate-50 p-3 rounded-xl border border-slate-100"><strong className="text-pink-500 block mb-1">🎲 行動與檢定</strong>你的選擇驅動敘事。挑戰透過內部擲骰(d20+技能修正)決定成功與否。</li>
-                <li className="bg-slate-50 p-3 rounded-xl border border-slate-100"><strong className="text-violet-500 block mb-1">💬 真實對話</strong>與NPC互動就像真實對話。你可以發展友誼、敵對或浪漫關係。</li>
-                <li className="bg-slate-50 p-3 rounded-xl border border-slate-100"><strong className="text-emerald-500 block mb-1">🎒 資源管理</strong>你的生命值(HP)和物品是有限的。受傷或疲勞會帶來後果。</li>
-                <li className="bg-slate-50 p-3 rounded-xl border border-slate-100"><strong className="text-amber-500 block mb-1">🌙 日夜循環</strong>時間會流逝，某些行動在夜晚會更危險或更容易。</li>
-                <li className="bg-slate-50 p-3 rounded-xl border border-slate-100"><strong className="text-cyan-500 block mb-1">✨ 經驗與成長</strong>克服挑戰可獲得XP並升級，解鎖新能力。</li>
-              </ul>
-            </div>
-          )}
-        </div>
-      </div>
-    );
-  };
-
-  const renderGameInterface = () => {
-    return (
-      <div className="flex-1 flex flex-col md:flex-row bg-blue-50/50 overflow-hidden h-full">
-        {/* Main Chat Area */}
-        <div className="flex-1 flex flex-col relative shadow-[10px_0_20px_-10px_rgba(0,0,0,0.05)] z-20 bg-slate-50/50">
-          {/* Header */}
-          <div className="h-16 bg-white border-b-2 border-blue-100 flex items-center px-6 shrink-0 shadow-sm relative z-30">
-            <span className="font-black text-transparent bg-clip-text bg-gradient-to-r from-violet-500 to-pink-500 flex items-center gap-2 text-lg">
-              <Dice5 size={24} className="text-violet-500" /> GAL 沉浸式引擎
-            </span>
-            <span className="ml-auto text-xs font-bold text-amber-600 bg-amber-50 border border-amber-200 px-3 py-1.5 rounded-full flex items-center gap-1 shadow-sm">
-              <div className="w-2 h-2 rounded-full bg-amber-400 animate-pulse"></div> 日夜循環: 啟用
-            </span>
-          </div>
-
-          {/* Chat History */}
-          <div className="flex-1 overflow-y-auto p-6 space-y-6 custom-scrollbar bg-[url('data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIyMCIgaGVpZ2h0PSIyMCI+CjxyZWN0IHdpZHRoPSIyMCIgaGVpZ2h0PSIyMCIgZmlsbD0iI2Y4ZmFmYyI+PC9yZWN0Pgo8Y2lyY2xlIGN4PSIzIiBjeT0iMyIgcj0iMSIgZmlsbD0iI2UyZThmMCI+PC9jaXJjbGU+Cjwvc3ZnPg==')]">
-            {chatHistory.map((msg, idx) => (
-              <div key={idx} className={`flex flex-col ${msg.role === 'user' ? 'items-end' : 'items-start'}`}>
-                <span className={`text-xs font-bold mb-1 px-2 ${msg.role === 'user' ? 'text-cyan-600' : 'text-violet-500'}`}>
-                  {msg.speaker}
-                </span>
-                <div className={`max-w-[85%] lg:max-w-[75%] p-4 rounded-2xl shadow-sm whitespace-pre-wrap leading-relaxed font-medium text-base ${
-                  msg.role === 'user' 
-                    ? 'bg-gradient-to-br from-cyan-100 to-blue-100 border border-cyan-200 text-slate-800 rounded-tr-sm shadow-md shadow-cyan-100/50' 
-                    : msg.speaker === '系統' || msg.speaker === 'GAL'
-                      ? 'bg-gradient-to-br from-yellow-50 to-orange-50 border border-yellow-200 text-slate-800 rounded-tl-sm shadow-md shadow-yellow-100/50'
-                      : 'bg-white border border-violet-100 text-slate-800 rounded-tl-sm shadow-md shadow-slate-200/50'
-                }`}>
-                  {msg.text}
-                </div>
-              </div>
-            ))}
-            {loading && (
-              <div className="flex flex-col items-start animate-fade-in">
-                <span className="text-xs font-bold mb-1 px-2 text-violet-500">GAL</span>
-                <div className="max-w-[80%] p-4 rounded-2xl bg-white border border-violet-100 text-slate-400 rounded-tl-sm shadow-md shadow-slate-200/50 flex gap-2 items-center">
-                  <div className="w-2.5 h-2.5 bg-violet-400 rounded-full animate-bounce"></div>
-                  <div className="w-2.5 h-2.5 bg-pink-400 rounded-full animate-bounce" style={{animationDelay: '0.2s'}}></div>
-                  <div className="w-2.5 h-2.5 bg-rose-400 rounded-full animate-bounce" style={{animationDelay: '0.4s'}}></div>
-                </div>
-              </div>
-            )}
-            <div ref={chatEndRef} />
-          </div>
-
-          {/* Input Area */}
-          <div className="p-4 bg-white border-t-2 border-blue-100 shrink-0 relative z-30 shadow-[0_-10px_20px_-10px_rgba(0,0,0,0.05)]">
-            <form onSubmit={e => { e.preventDefault(); generateAIResponse(inputValue); }} className="flex gap-3 max-w-4xl mx-auto relative">
-              <input 
-                type="text" 
-                value={inputValue}
-                onChange={e => setInputValue(e.target.value)}
-                disabled={loading}
-                placeholder="描述你的行動、對話，或向 GAL 詢問規則..." 
-                className="flex-1 bg-slate-50 border-2 border-slate-200 rounded-full py-3.5 px-6 text-slate-800 font-medium focus:outline-none focus:border-pink-400 focus:bg-white focus:ring-4 focus:ring-pink-100 disabled:opacity-50 transition-all shadow-inner"
-              />
-              <button 
-                type="submit" 
-                disabled={loading || !inputValue.trim()}
-                className="bg-gradient-to-r from-pink-500 to-rose-500 hover:from-pink-600 hover:to-rose-600 disabled:from-slate-300 disabled:to-slate-400 disabled:text-slate-100 text-white p-3.5 w-14 h-14 rounded-full flex items-center justify-center transition-all shadow-lg shadow-pink-200 hover:-translate-y-0.5 hover:shadow-xl disabled:shadow-none"
-              >
-                <Send size={22} className={loading || !inputValue.trim() ? '' : 'translate-x-0.5'} strokeWidth={2.5} />
-              </button>
-            </form>
-          </div>
-        </div>
-
-        {/* Sidebar Tabs */}
-        {renderSidebar()}
-      </div>
-    );
-  };
-
-  return (
-    <div className="h-screen w-full bg-slate-50 font-sans text-slate-800 flex flex-col selection:bg-pink-200/60 selection:text-pink-900">
-      <style dangerouslySetInnerHTML={{__html: `
-        .custom-scrollbar::-webkit-scrollbar { width: 8px; height: 8px; }
-        .custom-scrollbar::-webkit-scrollbar-track { background: transparent; }
-        .custom-scrollbar::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 10px; border: 2px solid transparent; background-clip: padding-box; }
-        .custom-scrollbar::-webkit-scrollbar-thumb:hover { background-color: #94a3b8; }
-        .hide-scrollbar::-webkit-scrollbar { display: none; }
-        .hide-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
-        @keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
-        .animate-fade-in { animation: fadeIn 0.4s ease-out forwards; }
-      `}} />
+    // ==========================================
+    // UI 互動控制
+    // ==========================================
+    const setLoading = (isLoading) => {
+      state.loading = isLoading;
+      elChatInput.disabled = isLoading;
+      elChatSubmitBtn.disabled = isLoading || !elChatInput.value.trim();
       
-      {stage.startsWith('CREATION') ? renderCreationScreen() : renderGameInterface()}
-    </div>
-  );
-}
+      if (isLoading) {
+        elChatLoading.classList.remove('hidden');
+        elChatHistory.scrollTop = elChatHistory.scrollHeight;
+      } else {
+        elChatLoading.classList.add('hidden');
+        elChatInput.focus();
+      }
+      
+      if (state.stage === 'CREATION_ORIGIN') {
+        renderCreationScreen(); // 為了顯示按鈕上的載入狀態
+      }
+    };
+
+    // 處理聊天輸入框變化
+    elChatInput.addEventListener('input', (e) => {
+      elChatSubmitBtn.disabled = state.loading || !e.target.value.trim();
+      if (!e.target.value.trim()) {
+        elChatSubmitBtn.querySelector('i').classList.remove('translate-x-0.5');
+      } else {
+        elChatSubmitBtn.querySelector('i').classList.add('translate-x-0.5');
+      }
+    });
+
+    // 處理聊天送出表單
+    elChatForm.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const val = elChatInput.value;
+      elChatInput.value = '';
+      elChatSubmitBtn.disabled = true;
+      elChatSubmitBtn.querySelector('i').classList.remove('translate-x-0.5');
+      generateAIResponse(val);
+    });
+
+    // 將對話氣泡插入 DOM
+    const appendMessage = (role, speaker, text) => {
+      const msgDiv = document.createElement('div');
+      msgDiv.className = `flex flex-col ${role === 'user' ? 'items-end' : 'items-start'} animate-fade-in`;
+      
+      const speakerSpan = document.createElement('span');
+      speakerSpan.className = `text-xs font-bold mb-1 px-2 ${role === 'user' ? 'text-cyan-600' : 'text-violet-500'}`;
+      speakerSpan.textContent = speaker;
+
+      const bubbleDiv = document.createElement('div');
+      bubbleDiv.className = `max-w-[85%] lg:max-w-[75%] p-4 rounded-2xl shadow-sm whitespace-pre-wrap leading-relaxed font-medium text-base `;
+      
+      if (role === 'user') {
+        bubbleDiv.className += 'bg-gradient-to-br from-cyan-100 to-blue-100 border border-cyan-200 text-slate-800 rounded-tr-sm shadow-md shadow-cyan-100/50';
+      } else if (speaker === '系統' || speaker === 'GAL') {
+        bubbleDiv.className += 'bg-gradient-to-br from-yellow-50 to-orange-50 border border-yellow-200 text-slate-800 rounded-tl-sm shadow-md shadow-yellow-100/50';
+      } else {
+        bubbleDiv.className += 'bg-white border border-violet-100 text-slate-800 rounded-tl-sm shadow-md shadow-slate-200/50';
+      }
+      bubbleDiv.textContent = text;
+
+      msgDiv.appendChild(speakerSpan);
+      msgDiv.appendChild(bubbleDiv);
+      elChatHistory.appendChild(msgDiv);
+      
+      // 自動捲動到底部
+      elChatHistory.scrollTop = elChatHistory.scrollHeight;
+    };
+
+    // ==========================================
+    // 遊戲流程全域函數 (供 HTML 點擊呼叫)
+    // ==========================================
+    window.setGenreAndNext = (genre) => {
+      state.character.genre = genre;
+      state.stage = 'CREATION_PROFILE';
+      renderApp();
+    };
+
+    window.validateProfileAndNext = () => {
+      const name = document.getElementById('inp-name').value.trim();
+      const race = document.getElementById('inp-race').value.trim();
+      const charClass = document.getElementById('inp-class').value.trim();
+      
+      if(name && race && charClass) {
+        state.character.name = name;
+        state.character.race = race;
+        state.character.charClass = charClass;
+        state.stage = 'CREATION_STATS';
+        renderApp();
+      }
+    };
+
+    window.checkProfileValidity = () => {
+      const name = document.getElementById('inp-name')?.value.trim();
+      const race = document.getElementById('inp-race')?.value.trim();
+      const charClass = document.getElementById('inp-class')?.value.trim();
+      const btn = document.getElementById('btn-profile-next');
+      if(btn) {
+        btn.disabled = !(name && race && charClass);
+      }
+    };
+
+    window.handleStatChange = (stat, amount) => {
+      if (amount > 0 && state.statPoints > 0) {
+        state.character.stats[stat] += 1;
+        state.statPoints -= 1;
+        renderCreationScreen(); 
+      } else if (amount < 0 && state.character.stats[stat] > 8) {
+        state.character.stats[stat] -= 1;
+        state.statPoints += 1;
+        renderCreationScreen();
+      }
+    };
+
+    window.goToOrigin = () => {
+      state.stage = 'CREATION_ORIGIN';
+      renderApp();
+    };
+
+    window.startGame = async () => {
+      state.character.backstory = document.getElementById('inp-backstory').value;
+      state.character.startingSkills = document.getElementById('inp-skills').value;
+      
+      if (state.character.startingSkills) {
+        state.skills.push({ name: '職業專長', desc: state.character.startingSkills });
+      }
+
+      state.stage = 'PLAYING';
+      renderApp();
+      
+      const initPrompt = `玩家已完成角色創建。請以「GAL」的身份熱烈歡迎玩家，介紹所選類型 (${state.character.genre}) 的世界背景。然後過渡到角色目前的所在位置，描述周遭環境，並給出第一個開放式的行動提示讓玩家選擇。`;
+      await generateAIResponse(initPrompt, true);
+    };
+
+    window.setActiveTab = (tabId) => {
+      state.activeTab = tabId;
+      renderSidebarTabs();
+      renderSidebarContent();
+    };
+
+    // ==========================================
+    // 渲染邏輯 (依據狀態產生對應 HTML)
+    // ==========================================
+
+    // 渲染角色創建畫面
+    const renderCreationScreen = () => {
+      let html = '';
+      
+      if (state.stage === 'CREATION_GENRE') {
+        const genres = ['奇幻 (Fantasy)', '科幻 (Sci-Fi)', '賽博龐克 (Cyberpunk)', '歷史 (Historical)'];
+        let buttonsHtml = genres.map(g => `
+          <button onclick="window.setGenreAndNext('${g}')" class="p-6 bg-blue-50 hover:bg-violet-100 hover:-translate-y-1 hover:shadow-lg border-2 border-blue-100 hover:border-violet-300 rounded-2xl transition-all duration-300 flex flex-col items-center gap-3 group">
+            <i data-lucide="book-open" class="text-pink-400 group-hover:text-violet-500 transition-colors w-9 h-9"></i>
+            <span class="font-bold text-slate-700 group-hover:text-violet-700">${g}</span>
+          </button>
+        `).join('');
+
+        html = `
+          <div class="space-y-6 animate-fade-in">
+            <h2 class="text-xl font-bold text-center mb-6 text-slate-700">選擇你的冒險宇宙</h2>
+            <div class="grid grid-cols-2 gap-4">
+              ${buttonsHtml}
+            </div>
+          </div>
+        `;
+      } 
+      else if (state.stage === 'CREATION_PROFILE') {
+        html = `
+          <div class="space-y-6 animate-fade-in">
+            <h2 class="text-xl font-bold text-center mb-6 text-violet-600">英雄檔案設定</h2>
+            <div class="space-y-5">
+              <div>
+                <label class="block text-sm font-bold text-slate-500 mb-1 pl-1">角色名稱</label>
+                <input type="text" id="inp-name" value="${state.character.name}"
+                  class="w-full bg-slate-50 border-2 border-slate-200 rounded-xl p-3 text-slate-800 focus:border-pink-400 focus:bg-white focus:ring-4 focus:ring-pink-100 outline-none transition-all font-semibold" placeholder="輸入名稱..." oninput="window.checkProfileValidity()" />
+              </div>
+              <div>
+                <label class="block text-sm font-bold text-slate-500 mb-1 pl-1">種族 (決定外觀與潛能)</label>
+                <input type="text" id="inp-race" value="${state.character.race}"
+                  class="w-full bg-slate-50 border-2 border-slate-200 rounded-xl p-3 text-slate-800 focus:border-pink-400 focus:bg-white focus:ring-4 focus:ring-pink-100 outline-none transition-all font-semibold" placeholder="人類、精靈、生化人..." oninput="window.checkProfileValidity()"/>
+              </div>
+              <div>
+                <label class="block text-sm font-bold text-slate-500 mb-1 pl-1">職業 (定義技能與角色)</label>
+                <input type="text" id="inp-class" value="${state.character.charClass}"
+                  class="w-full bg-slate-50 border-2 border-slate-200 rounded-xl p-3 text-slate-800 focus:border-pink-400 focus:bg-white focus:ring-4 focus:ring-pink-100 outline-none transition-all font-semibold" placeholder="戰士、法師、駭客..." oninput="window.checkProfileValidity()"/>
+              </div>
+            </div>
+            <button id="btn-profile-next" onclick="window.validateProfileAndNext()" disabled
+              class="w-full py-4 mt-8 bg-gradient-to-r from-violet-500 to-indigo-500 hover:from-violet-600 hover:to-indigo-600 text-white disabled:opacity-50 disabled:cursor-not-allowed rounded-xl font-bold text-lg shadow-lg shadow-violet-200 transition-all hover:shadow-xl hover:-translate-y-0.5">
+              下一步：屬性分配
+            </button>
+          </div>
+        `;
+      }
+      else if (state.stage === 'CREATION_STATS') {
+        const statsConfig = [
+          { key: 'str', label: '力量 (STR)', color: 'bg-red-50 border-red-200 text-red-700' }, 
+          { key: 'dex', label: '敏捷 (DEX)', color: 'bg-green-50 border-green-200 text-green-700' },
+          { key: 'con', label: '體質 (CON)', color: 'bg-orange-50 border-orange-200 text-orange-700' }, 
+          { key: 'int', label: '智力 (INT)', color: 'bg-blue-50 border-blue-200 text-blue-700' },
+          { key: 'wis', label: '智慧 (WIS)', color: 'bg-purple-50 border-purple-200 text-purple-700' }, 
+          { key: 'cha', label: '魅力 (CHA)', color: 'bg-pink-50 border-pink-200 text-pink-700' }
+        ];
+
+        let statsHtml = statsConfig.map(stat => `
+          <div class="flex items-center justify-between p-3 rounded-xl border-2 ${stat.color} shadow-sm">
+            <span class="font-bold">${stat.label}</span>
+            <div class="flex items-center gap-2">
+              <button onclick="window.handleStatChange('${stat.key}', -1)" class="p-1.5 bg-white hover:bg-slate-100 rounded-lg shadow-sm border border-slate-200 text-slate-600"><i data-lucide="minus" class="w-4 h-4" stroke-width="3"></i></button>
+              <span class="w-8 text-center font-black text-lg text-slate-800">${state.character.stats[stat.key]}</span>
+              <button onclick="window.handleStatChange('${stat.key}', 1)" ${state.statPoints <= 0 ? 'disabled' : ''} class="p-1.5 bg-white hover:bg-slate-100 rounded-lg shadow-sm border border-slate-200 text-slate-600 disabled:opacity-50"><i data-lucide="plus" class="w-4 h-4" stroke-width="3"></i></button>
+            </div>
+          </div>
+        `).join('');
+
+        html = `
+          <div class="space-y-6 animate-fade-in">
+            <div class="flex justify-between items-center mb-6">
+              <h2 class="text-xl font-bold text-violet-600">屬性分配</h2>
+              <div class="bg-yellow-100 text-yellow-800 px-5 py-2 rounded-full border-2 border-yellow-200 font-bold shadow-sm">
+                剩餘點數: <span class="text-pink-500 text-lg ml-1">${state.statPoints}</span>
+              </div>
+            </div>
+            <p class="text-sm font-medium text-slate-500 mb-4 bg-blue-50 p-3 rounded-lg border border-blue-100">
+              💡 基礎值為 10，最低可降至 8 換取點數。你的屬性將影響遊戲中的技能檢定 (d20)。
+            </p>
+            <div class="grid grid-cols-2 gap-4">
+              ${statsHtml}
+            </div>
+            <button onclick="window.goToOrigin()"
+              class="w-full py-4 mt-8 bg-gradient-to-r from-violet-500 to-indigo-500 hover:from-violet-600 hover:to-indigo-600 text-white rounded-xl font-bold text-lg shadow-lg shadow-violet-200 transition-all hover:shadow-xl hover:-translate-y-0.5">
+              下一步：背景故事
+            </button>
+          </div>
+        `;
+      }
+      else if (state.stage === 'CREATION_ORIGIN') {
+        html = `
+          <div class="space-y-6 animate-fade-in">
+            <h2 class="text-xl font-bold text-center mb-6 text-violet-600">起源與專長</h2>
+            <div class="space-y-5">
+              <div>
+                <label class="block text-sm font-bold text-slate-500 mb-1 pl-1">背景故事 (你的動機與過去)</label>
+                <textarea id="inp-backstory" rows="4"
+                  class="w-full bg-slate-50 border-2 border-slate-200 rounded-xl p-3 text-slate-800 focus:border-pink-400 focus:bg-white focus:ring-4 focus:ring-pink-100 outline-none resize-none transition-all font-medium" placeholder="你為何踏上旅途？...">${state.character.backstory}</textarea>
+              </div>
+              <div>
+                <label class="block text-sm font-bold text-slate-500 mb-1 pl-1">起始法術或技能 (選填)</label>
+                <input type="text" id="inp-skills" value="${state.character.startingSkills}"
+                  class="w-full bg-slate-50 border-2 border-slate-200 rounded-xl p-3 text-slate-800 focus:border-pink-400 focus:bg-white focus:ring-4 focus:ring-pink-100 outline-none transition-all font-medium" placeholder="例如：火球術、潛行、駭客協議..." />
+              </div>
+            </div>
+            <button onclick="window.startGame()" ${state.loading ? 'disabled' : ''}
+              class="w-full py-4 mt-8 bg-gradient-to-r from-pink-500 to-rose-500 hover:from-pink-600 hover:to-rose-600 text-white flex items-center justify-center gap-2 rounded-xl font-black transition-all text-xl shadow-xl shadow-pink-200 hover:-translate-y-1 disabled:opacity-50">
+              ${state.loading ? '<span class="animate-pulse">🚀 啟動 GAL 引擎中...</span>' : '<i data-lucide="send" class="w-6 h-6"></i> 進入世界！'}
+            </button>
+          </div>
+        `;
+      }
+
+      elCreationContent.innerHTML = html;
+      renderIcons();
+
+      if(state.stage === 'CREATION_PROFILE') window.checkProfileValidity();
+    };
+
+    // 渲染側邊欄的分頁標籤
+    const renderSidebarTabs = () => {
+      const tabs = [
+        { id: 'character', icon: 'user', label: '角色' },
+        { id: 'inventory', icon: 'backpack', label: '物品' },
+        { id: 'skills', icon: 'zap', label: '技能' },
+        { id: 'quests', icon: 'map', label: '任務' },
+        { id: 'lore', icon: 'book-open', label: '傳說' },
+        { id: 'party', icon: 'users', label: '團隊' },
+        { id: 'rules', icon: 'shield', label: '規則' }
+      ];
+
+      let tabsHtml = tabs.map(tab => {
+        const isActive = state.activeTab === tab.id;
+        const classes = isActive 
+          ? 'bg-gradient-to-r from-pink-500 to-rose-400 text-white shadow-md shadow-pink-200 scale-105'
+          : 'bg-slate-100 text-slate-500 hover:bg-blue-100 hover:text-blue-600';
+        return `
+          <button onclick="window.setActiveTab('${tab.id}')"
+            class="flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl font-bold text-sm whitespace-nowrap transition-all duration-200 ${classes}">
+            <i data-lucide="${tab.icon}" class="w-[18px] h-[18px]" stroke-width="2.5"></i> ${tab.label}
+          </button>
+        `;
+      }).join('');
+      
+      elSidebarTabs.innerHTML = tabsHtml;
+      renderIcons();
+    };
+
+    // 渲染側邊欄目前的內容
+    const renderSidebarContent = () => {
+      let html = '';
+
+      if (state.activeTab === 'character') {
+        const xpPercent = (state.character.xp / state.character.nextXp) * 100;
+        const hpPercent = (state.character.hp / state.character.maxHp) * 100;
+        
+        html = `
+          <div class="space-y-6 animate-fade-in">
+            <div class="bg-white rounded-2xl p-5 border-2 border-violet-100 shadow-sm relative overflow-hidden">
+              <div class="absolute top-0 right-0 w-24 h-24 bg-violet-50 rounded-bl-full -z-0"></div>
+              <h3 class="text-2xl font-black text-slate-800 mb-1 relative z-10">${state.character.name}</h3>
+              <p class="font-bold text-violet-500 relative z-10">${state.character.race} · ${state.character.charClass}</p>
+              <div class="mt-5 space-y-3 relative z-10">
+                <div class="flex justify-between font-bold text-sm">
+                  <span class="text-slate-600">等級 <span class="text-lg text-slate-800">${state.character.level}</span></span>
+                  <span class="text-cyan-600 bg-cyan-50 px-2 py-0.5 rounded-md">XP: ${state.character.xp} / ${state.character.nextXp}</span>
+                </div>
+                <div class="w-full bg-slate-100 rounded-full h-3 border shadow-inner border-slate-200">
+                  <div class="bg-gradient-to-r from-cyan-400 to-blue-500 h-full rounded-full shadow-[0_0_10px_rgba(34,211,238,0.5)] transition-all duration-500" style="width: ${xpPercent}%"></div>
+                </div>
+                
+                <div class="flex justify-between font-bold text-sm mt-4">
+                  <span class="text-slate-600">生命值 (HP)</span>
+                  <span class="text-rose-500 bg-rose-50 px-2 py-0.5 rounded-md">${state.character.hp} / ${state.character.maxHp}</span>
+                </div>
+                <div class="w-full bg-slate-100 rounded-full h-3 border shadow-inner border-slate-200">
+                  <div class="bg-gradient-to-r from-rose-400 to-pink-500 h-full rounded-full shadow-[0_0_10px_rgba(251,113,133,0.5)] transition-all duration-500" style="width: ${hpPercent}%"></div>
+                </div>
+              </div>
+            </div>
+
+            <div class="bg-white rounded-2xl p-5 border-2 border-yellow-100 shadow-sm">
+              <h4 class="font-black text-slate-700 mb-4 flex items-center gap-2"><i data-lucide="zap" class="text-yellow-500 w-[18px] h-[18px]"></i> 屬性 (Attributes)</h4>
+              <div class="grid grid-cols-2 gap-3 text-sm font-bold">
+                <div class="flex justify-between bg-slate-50 px-3 py-2 rounded-lg"><span>力量</span><span class="text-violet-600 text-base">${state.character.stats.str}</span></div>
+                <div class="flex justify-between bg-slate-50 px-3 py-2 rounded-lg"><span>智力</span><span class="text-violet-600 text-base">${state.character.stats.int}</span></div>
+                <div class="flex justify-between bg-slate-50 px-3 py-2 rounded-lg"><span>敏捷</span><span class="text-violet-600 text-base">${state.character.stats.dex}</span></div>
+                <div class="flex justify-between bg-slate-50 px-3 py-2 rounded-lg"><span>智慧</span><span class="text-violet-600 text-base">${state.character.stats.wis}</span></div>
+                <div class="flex justify-between bg-slate-50 px-3 py-2 rounded-lg"><span>體質</span><span class="text-violet-600 text-base">${state.character.stats.con}</span></div>
+                <div class="flex justify-between bg-slate-50 px-3 py-2 rounded-lg"><span>魅力</span><span class="text-violet-600 text-base">${state.character.stats.cha}</span></div>
+              </div>
+            </div>
+          </div>
+        `;
+      } 
+      else if (state.activeTab === 'inventory') {
+        const itemsHtml = state.inventory.length === 0 
+          ? '<p class="text-sm font-medium text-slate-400 text-center py-8 bg-slate-50 rounded-xl border border-dashed border-slate-200">🎒 物品欄空空如也。</p>'
+          : `<ul class="space-y-2.5">
+              ${state.inventory.map(item => `
+                <li class="flex items-start gap-2 bg-emerald-50 border border-emerald-100 p-3 rounded-xl text-sm font-bold shadow-sm">
+                  <i data-lucide="chevron-right" class="text-emerald-500 shrink-0 mt-0.5 w-4 h-4"></i>
+                  <span class="${item.equipped ? "text-emerald-700" : "text-slate-600"}">${item.name} ${item.equipped ? '<span class="ml-1 text-xs bg-emerald-200 text-emerald-800 px-1.5 py-0.5 rounded-md">裝備中</span>' : ''}</span>
+                </li>
+              `).join('')}
+            </ul>`;
+
+        html = `
+          <div class="bg-white rounded-2xl p-5 border-2 border-emerald-100 shadow-sm min-h-[50%] animate-fade-in">
+            <h4 class="font-black text-slate-700 mb-4 flex items-center gap-2"><i data-lucide="backpack" class="text-emerald-500 w-[18px] h-[18px]"></i> 已裝備 / 攜帶物品</h4>
+            ${itemsHtml}
+          </div>
+        `;
+      }
+      else if (state.activeTab === 'skills') {
+        const skillsHtml = state.skills.length === 0 
+          ? '<p class="text-sm font-medium text-slate-400 text-center py-4 bg-slate-50 rounded-xl border border-dashed border-slate-200">尚未掌握特殊技能。</p>'
+          : `<ul class="space-y-2.5">${state.skills.map(s => `<li class="bg-blue-50 border border-blue-100 p-3 rounded-xl text-sm font-bold text-blue-700 shadow-sm">${s.name || s}</li>`).join('')}</ul>`;
+          
+        const spellsHtml = state.spells.length === 0 
+          ? '<p class="text-sm font-medium text-slate-400 text-center py-4 bg-slate-50 rounded-xl border border-dashed border-slate-200">尚未學習法術。</p>'
+          : `<ul class="space-y-2.5">${state.spells.map(s => `<li class="bg-fuchsia-50 border border-fuchsia-100 p-3 rounded-xl text-sm font-bold text-fuchsia-700 shadow-sm">${s.name || s}</li>`).join('')}</ul>`;
+
+        html = `
+          <div class="space-y-6 animate-fade-in">
+            <div class="bg-white rounded-2xl p-5 border-2 border-blue-100 shadow-sm">
+              <h4 class="font-black text-slate-700 mb-4 flex items-center gap-2"><i data-lucide="sword" class="text-blue-500 w-[18px] h-[18px]"></i> 技能 (Skills)</h4>
+              ${skillsHtml}
+            </div>
+            <div class="bg-white rounded-2xl p-5 border-2 border-fuchsia-100 shadow-sm">
+              <h4 class="font-black text-slate-700 mb-4 flex items-center gap-2"><i data-lucide="book-open" class="text-fuchsia-500 w-[18px] h-[18px]"></i> 法術/能力</h4>
+              ${spellsHtml}
+            </div>
+          </div>
+        `;
+      }
+      else if (state.activeTab === 'quests') {
+        html = `
+          <div class="space-y-4 animate-fade-in">
+            <div class="bg-white p-4 rounded-2xl border-2 border-violet-100 shadow-sm relative overflow-hidden">
+              <div class="absolute top-0 right-0 w-12 h-12 bg-violet-100 rounded-bl-full -z-0"></div>
+              <span class="text-xs text-violet-500 font-black uppercase tracking-wider relative z-10">📍 當前位置</span>
+              <p class="text-slate-800 font-bold mt-1 text-lg relative z-10">${state.quests.location}</p>
+            </div>
+            <div class="bg-gradient-to-br from-amber-50 to-orange-50 p-4 rounded-2xl border-2 border-amber-200 shadow-sm">
+              <span class="text-xs text-amber-600 font-black uppercase tracking-wider flex items-center gap-1"><i data-lucide="shield" class="w-3.5 h-3.5"></i> 主線任務</span>
+              <p class="text-amber-900 font-bold mt-2 text-sm leading-relaxed">${state.quests.main}</p>
+            </div>
+            <div class="bg-gradient-to-br from-emerald-50 to-teal-50 p-4 rounded-2xl border-2 border-emerald-200 shadow-sm">
+              <span class="text-xs text-emerald-600 font-black uppercase tracking-wider flex items-center gap-1"><i data-lucide="map" class="w-3.5 h-3.5"></i> 當前目標</span>
+              <p class="text-emerald-900 font-bold mt-2 text-sm leading-relaxed">${state.quests.current}</p>
+            </div>
+          </div>
+        `;
+      }
+      else if (state.activeTab === 'lore') {
+        const charHtml = state.lore.characters.length === 0
+          ? '<p class="text-sm font-medium text-slate-400 text-center py-4 bg-slate-50 rounded-xl border border-dashed border-slate-200">尚未遇到重要人物。</p>'
+          : `<ul class="space-y-2.5 text-sm">${state.lore.characters.map(l => `<li class="bg-pink-50 border border-pink-100 p-3 rounded-xl font-bold text-pink-800 shadow-sm">${l}</li>`).join('')}</ul>`;
+          
+        const worldHtml = state.lore.world.length === 0
+          ? '<p class="text-sm font-medium text-slate-400 text-center py-4 bg-slate-50 rounded-xl border border-dashed border-slate-200">尚未探索世界。</p>'
+          : `<ul class="space-y-2.5 text-sm">${state.lore.world.map(l => `<li class="bg-indigo-50 border border-indigo-100 p-3 rounded-xl font-bold text-indigo-800 shadow-sm">${l}</li>`).join('')}</ul>`;
+
+        html = `
+          <div class="space-y-6 animate-fade-in">
+            <div class="bg-white rounded-2xl p-5 border-2 border-pink-100 shadow-sm">
+              <h4 class="font-black text-slate-700 mb-4 flex items-center gap-2"><i data-lucide="user" class="text-pink-500 w-[18px] h-[18px]"></i> 已知人物</h4>
+              ${charHtml}
+            </div>
+            <div class="bg-white rounded-2xl p-5 border-2 border-indigo-100 shadow-sm">
+              <h4 class="font-black text-slate-700 mb-4 flex items-center gap-2"><i data-lucide="map" class="text-indigo-500 w-[18px] h-[18px]"></i> 探索地點</h4>
+              ${worldHtml}
+            </div>
+          </div>
+        `;
+      }
+      else if (state.activeTab === 'party') {
+        html = `
+          <div class="bg-white rounded-2xl p-5 border-2 border-blue-100 shadow-sm min-h-[50%] animate-fade-in">
+            <h4 class="font-black text-slate-700 mb-4 flex items-center gap-2"><i data-lucide="users" class="text-blue-500 w-[18px] h-[18px]"></i> 團隊成員</h4>
+            ${state.party.length === 0 ? '<p class="text-sm font-medium text-slate-400 text-center py-8 bg-slate-50 rounded-xl border border-dashed border-slate-200">🤝 你目前是獨自旅行。</p>' : ''}
+          </div>
+        `;
+      }
+      else if (state.activeTab === 'rules') {
+        html = `
+          <div class="bg-white rounded-2xl p-5 border-2 border-slate-200 shadow-sm text-sm text-slate-600 font-medium leading-relaxed animate-fade-in">
+            <h4 class="font-black text-slate-800 mb-4 flex items-center gap-2 text-base"><i data-lucide="alert-circle" class="text-rose-500 w-[18px] h-[18px]"></i> 核心規則摘要</h4>
+            <ul class="space-y-3">
+              <li class="bg-slate-50 p-3 rounded-xl border border-slate-100"><strong class="text-pink-500 block mb-1">🎲 行動與檢定</strong>你的選擇驅動敘事。挑戰透過內部擲骰(d20+技能修正)決定成功與否。</li>
+              <li class="bg-slate-50 p-3 rounded-xl border border-slate-100"><strong class="text-violet-500 block mb-1">💬 真實對話</strong>與NPC互動就像真實對話。你可以發展友誼、敵對或浪漫關係。</li>
+              <li class="bg-slate-50 p-3 rounded-xl border border-slate-100"><strong class="text-emerald-500 block mb-1">🎒 資源管理</strong>你的生命值(HP)和物品是有限的。受傷或疲勞會帶來後果。</li>
+              <li class="bg-slate-50 p-3 rounded-xl border border-slate-100"><strong class="text-amber-500 block mb-1">🌙 日夜循環</strong>時間會流逝，某些行動在夜晚會更危險或更容易。</li>
+              <li class="bg-slate-50 p-3 rounded-xl border border-slate-100"><strong class="text-cyan-500 block mb-1">✨ 經驗與成長</strong>克服挑戰可獲得XP並升級，解鎖新能力。</li>
+            </ul>
+          </div>
+        `;
+      }
+
+      elSidebarContent.innerHTML = html;
+      renderIcons();
+    };
+
+    // 總管渲染函數 (控制畫面切換)
+    const renderApp = () => {
+      if (state.stage.startsWith('CREATION')) {
+        elCreationScreen.classList.remove('hidden');
+        elGameInterface.classList.add('hidden');
+        renderCreationScreen();
+      } else {
+        elCreationScreen.classList.add('hidden');
+        elGameInterface.classList.remove('hidden');
+        renderSidebarTabs();
+        renderSidebarContent();
+      }
+    };
+
+    // ==========================================
+    // 啟動應用程式
+    // ==========================================
+    renderApp();
+
+  </script>
+</body>
+</html>
